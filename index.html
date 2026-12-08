@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Мои задачи</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{
+  --bg:#0f1115; --card:#181c24; --card2:#1f2430; --border:#2a3040;
+  --fg:#e8eaf0; --muted:#8b93a5; --accent:#4f8cff; --green:#34c77b;
+  --yellow:#e6b450; --red:#ef5b6b; --radius:14px;
+}
+*{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent}
+html{font-size:16px}
+body{
+  background:var(--bg); color:var(--fg);
+  font-family:-apple-system,'Segoe UI',Roboto,'Inter',sans-serif;
+  min-height:100vh; padding-bottom:90px;
+}
+header{
+  position:sticky; top:0; z-index:10; background:color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter:blur(12px); border-bottom:1px solid var(--border);
+  padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;
+}
+header h1{font-size:1.25rem; font-weight:700}
+.stats{display:flex; gap:12px; margin-top:6px; font-size:.8rem; color:var(--muted)}
+.stats b{color:var(--fg)}
+.stats .over b{color:var(--red)}
+.quickadd{margin-top:10px}
+.quickadd input, .searchbar input{
+  width:100%; padding:11px 14px; border-radius:12px; font-size:.95rem;
+  background:var(--card); border:1px solid var(--border); color:var(--fg);
+  font-family:inherit;
+}
+.quickadd input:focus, .searchbar input:focus{outline:none; border-color:var(--accent)}
+.searchbar{padding:10px 16px 0}
+.filters{display:flex; gap:8px; overflow-x:auto; padding:10px 16px 2px; scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.chip{
+  flex:0 0 auto; padding:7px 14px; border-radius:999px; font-size:.82rem;
+  background:var(--card); border:1px solid var(--border); color:var(--muted);
+  cursor:pointer; white-space:nowrap; user-select:none;
+}
+.chip.on{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+.list{padding:8px 16px; display:flex; flex-direction:column; gap:10px}
+.task{
+  background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
+  padding:12px 14px; display:flex; gap:12px; align-items:flex-start;
+  animation:pop .18s ease; position:relative; touch-action:pan-y;
+  transition:transform .15s ease; user-select:none;
+}
+@keyframes pop{from{opacity:0; transform:translateY(6px)} to{opacity:1}}
+.task::before,.task::after{
+  position:absolute; top:50%; transform:translateY(-50%);
+  font-size:1.3rem; opacity:0; transition:opacity .15s; pointer-events:none;
+}
+.task::before{content:'✓'; left:16px; color:var(--green)}
+.task::after{content:'+1 день'; right:14px; font-size:.85rem; color:var(--yellow)}
+.task.sw-right::before{opacity:1}
+.task.sw-left::after{opacity:1}
+.task.done{opacity:.5}
+.task.done .t-title{text-decoration:line-through}
+.check{
+  flex:0 0 auto; width:26px; height:26px; border-radius:8px; margin-top:2px;
+  border:2px solid var(--muted); background:transparent; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  font-size:.9rem; color:#fff;
+}
+.check.done{background:var(--green); border-color:var(--green)}
+.t-body{flex:1; min-width:0}
+.t-title{font-size:.95rem; font-weight:600; word-break:break-word}
+.t-meta{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; font-size:.72rem}
+.tag{padding:2px 8px; border-radius:6px; background:var(--card2); color:var(--muted)}
+.tag.dir{color:var(--accent)}
+.tag.due.overdue{background:rgba(239,91,107,.15); color:var(--red); font-weight:600}
+.tag.due.today{background:rgba(230,180,80,.15); color:var(--yellow); font-weight:600}
+.tag.prio-high{color:var(--red)}
+.pbar{height:4px; background:var(--card2); border-radius:2px; margin-top:8px; overflow:hidden}
+.pbar i{display:block; height:100%; background:var(--green); border-radius:2px; transition:width .2s}
+.pbar-label{font-size:.7rem; color:var(--muted); margin-top:3px}
+.viewswitch{display:flex;gap:6px;padding:10px 16px 0}
+.viewswitch button{flex:1;padding:7px 0;border-radius:10px;border:1px solid var(--border);
+  background:var(--card);color:var(--muted);font-size:.8rem;cursor:pointer;font-family:inherit}
+.viewswitch button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.dash-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 16px 0}
+.dtile{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;cursor:pointer}
+.dtile .dt-name{font-size:.85rem;font-weight:600}
+.dtile .dt-count{font-size:1.6rem;font-weight:700;color:var(--accent);margin-top:6px}
+.dtile .dt-sub{font-size:.7rem;color:var(--muted);margin-top:2px}
+.dtile .dt-sub.over{color:var(--red);font-weight:600}
+.split-wrap{display:flex;gap:10px;padding:12px 16px;align-items:flex-start}
+.split-dirs{flex:0 0 34%;display:flex;flex-direction:column;gap:6px}
+.split-dir{padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--border);
+  font-size:.8rem;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.split-dir.on{border-color:var(--accent);background:var(--card2);font-weight:600}
+.split-dir .cnt{font-size:.7rem;color:var(--muted)}
+.split-tasks{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.split-tasks .task{padding:10px}
+.split-tasks .t-meta{font-size:.65rem}
+.empty{text-align:center; color:var(--muted); padding:60px 20px; font-size:.9rem}
+.empty .big{font-size:2.5rem; display:block; margin-bottom:10px}
+.fab{
+  position:fixed; right:20px; bottom:calc(env(safe-area-inset-bottom) + 20px);
+  width:58px; height:58px; border-radius:50%; border:none; z-index:20;
+  background:var(--accent); color:#fff; font-size:1.8rem; cursor:pointer;
+  box-shadow:0 6px 20px rgba(79,140,255,.4);
+}
+.menu-btn{
+  position:fixed; left:20px; bottom:calc(env(safe-area-inset-bottom) + 20px);
+  width:58px; height:58px; border-radius:50%; border:1px solid var(--border); z-index:20;
+  background:var(--card); color:var(--muted); font-size:1.4rem; cursor:pointer;
+}
+.sheet-overlay{
+  position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:30;
+  opacity:0; pointer-events:none; transition:opacity .2s;
+}
+.sheet-overlay.open{opacity:1; pointer-events:auto}
+.sheet{
+  position:fixed; left:0; right:0; bottom:0; z-index:31;
+  background:var(--card); border-radius:20px 20px 0 0; border-top:1px solid var(--border);
+  padding:20px 18px calc(env(safe-area-inset-bottom) + 18px);
+  transform:translateY(105%); transition:transform .25s ease;
+  max-height:88vh; overflow-y:auto;
+  backdrop-filter:blur(14px);
+}
+.sheet.open{transform:translateY(0)}
+.sheet h2{font-size:1.05rem; margin-bottom:14px}
+.field{margin-bottom:12px}
+.field label{display:block; font-size:.75rem; color:var(--muted); margin-bottom:5px}
+.field input,.field select,.field textarea{
+  width:100%; padding:11px 12px; border-radius:10px; font-size:.95rem;
+  background:var(--card2); border:1px solid var(--border); color:var(--fg);
+  font-family:inherit;
+}
+.field textarea{resize:vertical; min-height:56px}
+.field input:focus,.field select:focus,.field textarea:focus{outline:none; border-color:var(--accent)}
+.row2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.btn{
+  width:100%; padding:13px; border-radius:12px; border:none; font-size:.95rem;
+  font-weight:600; cursor:pointer; font-family:inherit;
+}
+.btn-primary{background:var(--accent); color:#fff}
+.btn-danger{background:rgba(239,91,107,.12); color:var(--red); margin-top:8px}
+.menu-list button{
+  display:block; width:100%; text-align:left; padding:13px 10px;
+  background:none; border:none; border-bottom:1px solid var(--border);
+  color:var(--fg); font-size:.92rem; cursor:pointer; font-family:inherit;
+}
+.menu-list button:last-child{border-bottom:none}
+.subs-list{margin-bottom:8px}
+.sub-row{
+  display:flex; align-items:center; gap:10px; padding:8px 10px;
+  background:var(--card2); border:1px solid var(--border); border-radius:10px; margin-bottom:6px;
+}
+.sub-row input[type=checkbox]{width:18px; height:18px; accent-color:var(--green)}
+.sub-row .sub-text{flex:1; font-size:.88rem}
+.sub-row .sub-text.done{text-decoration:line-through; color:var(--muted)}
+.sub-row .sub-del{background:none; border:none; color:var(--muted); cursor:pointer; font-size:.95rem}
+.sub-add{display:flex; gap:8px}
+.sub-add input{flex:1; padding:9px 12px; border-radius:10px; background:var(--card2);
+  border:1px solid var(--border); color:var(--fg); font-family:inherit; font-size:.9rem}
+.sub-add button{width:auto; padding:9px 16px}
+.toast{
+  position:fixed; left:50%; bottom:100px; transform:translateX(-50%) translateY(20px);
+  background:var(--card2); border:1px solid var(--border); color:var(--fg);
+  padding:10px 18px; border-radius:10px; font-size:.85rem; z-index:50;
+  opacity:0; pointer-events:none; transition:all .25s; white-space:nowrap;
+}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+.sect{font-size:.72rem; text-transform:uppercase; letter-spacing:.08em;
+  color:var(--muted); margin:14px 2px 2px}
+.photo-pick{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 4px;scrollbar-width:none}
+.photo-pick::-webkit-scrollbar{display:none}
+.photo-pick img{width:78px;height:52px;object-fit:cover;border-radius:8px;
+  border:2px solid transparent;cursor:pointer;flex:0 0 auto}
+.photo-pick img.sel{border-color:var(--accent)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Мои задачи</h1>
+  <div class="stats">
+    <span>Активных: <b id="stActive">0</b></span>
+    <span class="over">Просрочено: <b id="stOver">0</b></span>
+    <span>Сегодня: <b id="stToday">0</b></span>
+  </div>
+  <div class="quickadd">
+    <input id="qaInput" placeholder="Быстрая задача — Enter для добавления" autocomplete="off">
+  </div>
+</header>
+
+<div class="viewswitch" id="viewSwitch">
+  <button data-view="list" class="on">Список</button>
+  <button data-view="dash">Дашборд</button>
+  <button data-view="split">Панели</button>
+</div>
+
+<div class="searchbar">
+  <input id="q" placeholder="Поиск по задачам и комментариям…" autocomplete="off">
+</div>
+
+<div class="filters" id="dirFilters"></div>
+<div class="filters" id="stFilters"></div>
+
+<div class="list" id="list"></div>
+<div id="dashView" style="display:none"></div>
+<div class="split-wrap" id="splitView" style="display:none">
+  <div class="split-dirs" id="splitDirs"></div>
+  <div class="split-tasks" id="splitTasks"></div>
+</div>
+
+<button class="fab" id="fabAdd" aria-label="Добавить">+</button>
+<button class="menu-btn" id="btnMenu" aria-label="Меню">☰</button>
+
+<div class="sheet-overlay" id="overlay"></div>
+
+<!-- Форма задачи -->
+<div class="sheet" id="sheetForm">
+  <h2 id="formTitle">Новая задача</h2>
+  <div class="field">
+    <label>Задача *</label>
+    <input id="fTitle" placeholder="Что сделать?" autocomplete="off">
+  </div>
+  <div class="row2">
+    <div class="field">
+      <label>Направление</label>
+      <select id="fDir"></select>
+    </div>
+    <div class="field">
+      <label>Срок</label>
+      <input id="fDue" type="date">
+    </div>
+  </div>
+  <div class="row2">
+    <div class="field">
+      <label>Приоритет</label>
+      <select id="fPrio">
+        <option value="normal">Обычный</option>
+        <option value="high">Высокий</option>
+        <option value="low">Низкий</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Статус</label>
+      <select id="fStatus">
+        <option value="todo">К выполнению</option>
+        <option value="doing">В работе</option>
+        <option value="done">Выполнено</option>
+      </select>
+    </div>
+  </div>
+  <div class="field">
+    <label>Повтор</label>
+    <select id="fRecur">
+      <option value="none">Не повторять</option>
+      <option value="daily">Ежедневно</option>
+      <option value="weekly">Еженедельно</option>
+      <option value="monthly">Ежемесячно</option>
+    </select>
+  </div>
+  <div class="field">
+    <label>Подзадачи</label>
+    <div class="subs-list" id="subsList"></div>
+    <div class="sub-add">
+      <input id="fNewSub" placeholder="Добавить подзадачу…" autocomplete="off">
+      <button class="btn btn-primary" id="btnAddSub">+</button>
+    </div>
+  </div>
+  <div class="field">
+    <label>Комментарий</label>
+    <textarea id="fComment" placeholder="Детали, ссылки, контекст…"></textarea>
+  </div>
+  <button class="btn btn-primary" id="btnSave">Сохранить</button>
+  <button class="btn btn-danger" id="btnDelete" style="display:none">Удалить задачу</button>
+</div>
+
+<!-- Меню -->
+<div class="sheet" id="sheetMenu">
+  <h2>Данные и настройки</h2>
+  <div class="sect">Тема оформления</div>
+  <div class="menu-list" id="themeList"></div>
+  <div class="menu-list" style="margin-top:10px">
+    <button id="mNotif">Напоминания: …</button>
+    <button id="mDirs">Направления (добавить/удалить)</button>
+    <button id="mExportMd">Экспорт в Markdown (таблица)</button>
+    <button id="mExportJson">Резервная копия (JSON)</button>
+    <button id="mImportJson">Восстановить из копии</button>
+  </div>
+  <div class="sect">Синхронизация с GitHub</div>
+  <div class="menu-list">
+    <button id="mGhToken">Токен GitHub: не задан</button>
+    <button id="mGhPull">⬇ Загрузить с GitHub</button>
+    <button id="mGhPush">⬆ Отправить на GitHub</button>
+    <button id="mGhStatus" disabled style="opacity:.7;cursor:default">ещё не синхронизировано</button>
+  </div>
+  <div class="sect">Управление направлениями</div>
+  <div class="menu-list" id="dirManage" style="display:none"></div>
+  <div class="field" id="dirAddBox" style="display:none; margin-top:10px">
+    <div style="display:flex; gap:8px">
+      <input id="fNewDir" placeholder="Новое направление" style="flex:1; padding:10px 12px; border-radius:10px; background:var(--card2); border:1px solid var(--border); color:var(--fg)">
+      <button class="btn btn-primary" id="btnAddDir" style="width:auto; padding:10px 18px">+</button>
+    </div>
+  </div>
+  <input type="file" id="fileImport" accept=".json" style="display:none">
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+/* ---------- Хранилище ---------- */
+const LS_TASKS='pwa_tasks_v1', LS_DIRS='pwa_dirs_v1', LS_NOTIFIED='pwa_notified';
+let tasks=load(LS_TASKS,[]), dirs=load(LS_DIRS,['МосБизнес','БА','ПП','УИД','Личное']);
+tasks.forEach(t=>{t.subtasks=t.subtasks||[];t.recur=t.recur||'none'});
+function load(k,def){try{const v=JSON.parse(localStorage.getItem(k));return v??def}catch(e){return def}}
+function save(noSync){localStorage.setItem(LS_TASKS,JSON.stringify(tasks));localStorage.setItem(LS_DIRS,JSON.stringify(dirs));if(!noSync)schedulePush()}
+
+/* ---------- Состояние UI ---------- */
+let filterDir='all', filterSt='active', editId=null, editSubs=[], searchQ='', suppressClick=false;
+const $=id=>document.getElementById(id);
+
+const STATUS={todo:'К выполнению',doing:'В работе',done:'Выполнено'};
+const RECUR={none:'',daily:'повтор: ежедн.',weekly:'повтор: еженед.',monthly:'повтор: ежемес.'};
+const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDate=s=>{if(!s)return'';const[y,m,d]=s.split('-');return `${d}.${m}.${y}`};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function shiftDate(base,recur){
+  const d=base?new Date(base+'T12:00:00'):new Date();
+  if(recur==='daily')d.setDate(d.getDate()+1);
+  else if(recur==='weekly')d.setDate(d.getDate()+7);
+  else if(recur==='monthly')d.setMonth(d.getMonth()+1);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+
+/* ---------- Рендер ---------- */
+function renderFilters(){
+  $('dirFilters').innerHTML=['all',...dirs].map(d=>
+    `<div class="chip ${filterDir===d?'on':''}" data-fd="${esc(d)}">${d==='all'?'Все':esc(d)}</div>`).join('');
+  const sf=[['active','Активные'],['todo','К выполнению'],['doing','В работе'],['done','Выполненные'],['all','Все']];
+  $('stFilters').innerHTML=sf.map(([v,l])=>
+    `<div class="chip ${filterSt===v?'on':''}" data-fs="${v}">${l}</div>`).join('');
+}
+function updateStats(){
+  const today=todayStr();
+  const active=tasks.filter(t=>t.status!=='done');
+  $('stActive').textContent=active.length;
+  $('stOver').textContent=active.filter(t=>t.due&&t.due<today).length;
+  $('stToday').textContent=active.filter(t=>t.due===today).length;
+}
+function sortTasks(list){
+  list.sort((a,b)=>{
+    if((a.status==='done')!==(b.status==='done'))return a.status==='done'?1:-1;
+    const ad=a.due||'9999',bd=b.due||'9999';
+    if(ad!==bd)return ad<bd?-1:1;
+    const p={high:0,normal:1,low:2};
+    return (p[a.prio]??1)-(p[b.prio]??1);
+  });
+  return list;
+}
+function taskCard(t){
+  const today=todayStr();
+  const over=t.due&&t.due<today&&t.status!=='done';
+  const todayCls=t.due===today&&t.status!=='done';
+  const subs=t.subtasks||[], sDone=subs.filter(s=>s.done).length;
+  return `<div class="task ${t.status==='done'?'done':''}" data-id="${t.id}">
+    <button class="check ${t.status==='done'?'done':''}" data-act="toggle">${t.status==='done'?'✓':''}</button>
+    <div class="t-body" data-act="edit">
+      <div class="t-title">${esc(t.title)}</div>
+      <div class="t-meta">
+        <span class="tag dir">${esc(t.dir)}</span>
+        <span class="tag">${STATUS[t.status]||''}</span>
+        ${t.due?`<span class="tag due ${over?'overdue':todayCls?'today':''}">${fmtDate(t.due)}</span>`:''}
+        ${t.recur&&t.recur!=='none'?`<span class="tag">${RECUR[t.recur]}</span>`:''}
+        ${t.prio==='high'?'<span class="tag prio-high">высокий</span>':''}
+      </div>
+      ${subs.length?`<div class="pbar"><i style="width:${Math.round(sDone/subs.length*100)}%"></i></div>
+        <div class="pbar-label">Подзадачи: ${sDone}/${subs.length}</div>`:''}
+      ${t.comment?`<div class="t-meta"><span class="tag" style="white-space:pre-wrap">${esc(t.comment)}</span></div>`:''}
+    </div>
+  </div>`;
+}
+function renderList(){
+  let list=tasks.filter(t=>(filterDir==='all'||t.dir===filterDir));
+  if(filterSt==='active')list=list.filter(t=>t.status!=='done');
+  else if(filterSt!=='all')list=list.filter(t=>t.status===filterSt);
+  if(searchQ)list=list.filter(t=>(t.title+' '+(t.comment||'')).toLowerCase().includes(searchQ));
+  sortTasks(list);
+  if(!list.length){
+    $('list').innerHTML=`<div class="empty">${searchQ?'Ничего не найдено.':'Задач нет.<br>Напиши в поле выше или нажми +'}</div>`;
+    return;
+  }
+  $('list').innerHTML=list.map(taskCard).join('');
+}
+
+/* ---------- Виды: список / дашборд / панели ---------- */
+let view=localStorage.getItem('pwa_view')||'list';
+let splitDir=null;
+function setView(v){view=v;localStorage.setItem('pwa_view',v);render()}
+$('viewSwitch').addEventListener('click',e=>{
+  const b=e.target.closest('[data-view]');if(!b)return;setView(b.dataset.view);
+});
+function render(){
+  document.querySelectorAll('#viewSwitch button').forEach(b=>b.classList.toggle('on',b.dataset.view===view));
+  const isDash=view==='dash', isSplit=view==='split';
+  document.querySelector('.searchbar').style.display=isDash?'none':'';
+  $('dirFilters').style.display=isDash?'none':'';
+  $('stFilters').style.display=isDash?'none':'';
+  $('list').style.display=(isDash||isSplit)?'none':'flex';
+  $('dashView').style.display=isDash?'block':'none';
+  $('splitView').style.display=isSplit?'flex':'none';
+  renderFilters();updateStats();
+  if(isDash)renderDashboard();
+  else if(isSplit)renderSplit();
+  else renderList();
+}
+function renderDashboard(){
+  const today=todayStr();
+  const tiles=dirs.map(d=>{
+    const ts=tasks.filter(t=>t.dir===d&&t.status!=='done');
+    const over=ts.filter(t=>t.due&&t.due<today).length;
+    return `<div class="dtile" data-tdir="${esc(d)}">
+      <div class="dt-name">${esc(d)}</div>
+      <div class="dt-count">${ts.length}</div>
+      <div class="dt-sub ${over?'over':''}">${over?'просрочено: '+over:'активных задач'}</div>
+    </div>`;
+  }).join('');
+  const upcoming=sortTasks(tasks.filter(t=>t.status!=='done'&&t.due)).slice(0,5);
+  $('dashView').innerHTML=`<div class="dash-tiles">${tiles}</div>
+    <div class="sect" style="margin:12px 18px 0">Ближайшие дедлайны</div>
+    <div class="list" style="padding-top:6px">${upcoming.length?upcoming.map(taskCard).join(''):'<div class="empty">Дедлайнов нет</div>'}</div>`;
+}
+$('dashView').addEventListener('click',e=>{
+  const tile=e.target.closest('[data-tdir]');
+  if(tile){filterDir=tile.dataset.tdir;setView('list');toast('Направление: '+filterDir)}
+});
+function renderSplit(){
+  if(!splitDir||!dirs.includes(splitDir))splitDir=dirs[0]||null;
+  $('splitDirs').innerHTML=dirs.map(d=>{
+    const n=tasks.filter(t=>t.dir===d&&t.status!=='done').length;
+    return `<div class="split-dir ${d===splitDir?'on':''}" data-sd="${esc(d)}"><span>${esc(d)}</span><span class="cnt">${n}</span></div>`;
+  }).join('');
+  let list=tasks.filter(t=>t.dir===splitDir);
+  if(filterSt==='active')list=list.filter(t=>t.status!=='done');
+  else if(filterSt!=='all')list=list.filter(t=>t.status===filterSt);
+  if(searchQ)list=list.filter(t=>(t.title+' '+(t.comment||'')).toLowerCase().includes(searchQ));
+  sortTasks(list);
+  $('splitTasks').innerHTML=list.length?list.map(taskCard).join(''):'<div class="empty" style="padding:30px 10px">Пусто</div>';
+}
+$('splitDirs').addEventListener('click',e=>{
+  const d=e.target.closest('[data-sd]');if(!d)return;
+  splitDir=d.dataset.sd;render();
+});
+
+/* ---------- Листы (bottom sheets) ---------- */
+function openSheet(id){$(id).classList.add('open');$('overlay').classList.add('open')}
+function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'));$('overlay').classList.remove('open')}
+$('overlay').onclick=closeSheets;
+
+function fillDirs(sel){$('fDir').innerHTML=dirs.map(d=>`<option ${d===sel?'selected':''}>${esc(d)}</option>`).join('')}
+
+$('fabAdd').onclick=()=>{
+  editId=null;editSubs=[];$('formTitle').textContent='Новая задача';$('btnDelete').style.display='none';
+  $('fTitle').value='';$('fDue').value='';$('fPrio').value='normal';$('fStatus').value='todo';
+  $('fRecur').value='none';$('fComment').value='';renderSubs();
+  fillDirs(filterDir!=='all'?filterDir:dirs[0]);
+  openSheet('sheetForm');setTimeout(()=>$('fTitle').focus(),300);
+};
+
+$('btnMenu').onclick=()=>{renderDirManage();updateNotifLabel();renderThemeList();openSheet('sheetMenu')};
+
+/* ---------- Быстрое добавление ---------- */
+$('qaInput').addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  const title=e.target.value.trim();if(!title)return;
+  tasks.push({id:uid(),code:'',created:todayStr(),title,
+    dir:filterDir!=='all'?filterDir:dirs[0],due:'',prio:'normal',status:'todo',comment:'',subtasks:[],recur:'none'});
+  e.target.value='';save();render();toast('Добавлено');
+});
+
+/* ---------- Поиск ---------- */
+$('q').addEventListener('input',e=>{searchQ=e.target.value.trim().toLowerCase();render()});
+
+/* ---------- Подзадачи (в форме) ---------- */
+function renderSubs(){
+  $('subsList').innerHTML=editSubs.map((s,i)=>
+    `<div class="sub-row">
+      <input type="checkbox" data-si="${i}" ${s.done?'checked':''}>
+      <span class="sub-text ${s.done?'done':''}">${esc(s.text)}</span>
+      <button class="sub-del" data-sdel="${i}">✕</button>
+    </div>`).join('');
+}
+function addSub(){
+  const v=$('fNewSub').value.trim();if(!v)return;
+  editSubs.push({text:v,done:false});$('fNewSub').value='';renderSubs();$('fNewSub').focus();
+}
+$('btnAddSub').onclick=addSub;
+$('fNewSub').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSub()}});
+$('subsList').addEventListener('click',e=>{
+  const del=e.target.closest('[data-sdel]');
+  if(del){editSubs.splice(+del.dataset.sdel,1);renderSubs();return}
+  const cb=e.target.closest('[data-si]');
+  if(cb)editSubs[+cb.dataset.si].done=cb.checked;
+});
+
+/* ---------- CRUD ---------- */
+$('btnSave').onclick=()=>{
+  const title=$('fTitle').value.trim();
+  if(!title){toast('Введи название задачи');return}
+  const data={title,dir:$('fDir').value,due:$('fDue').value,prio:$('fPrio').value,
+    status:$('fStatus').value,recur:$('fRecur').value,comment:$('fComment').value.trim(),
+    subtasks:editSubs.slice()};
+  if(editId){const t=tasks.find(x=>x.id===editId);if(t)Object.assign(t,data)}
+  else tasks.push({id:uid(),code:'',created:todayStr(),...data});
+  save();closeSheets();render();toast(editId?'Задача обновлена':'Задача добавлена');
+};
+
+$('btnDelete').onclick=()=>{
+  tasks=tasks.filter(t=>t.id!==editId);
+  save();closeSheets();render();toast('Задача удалена');
+};
+
+function toggleDone(t){
+  t.status=t.status==='done'?'todo':'done';
+  if(t.status==='done'&&t.recur&&t.recur!=='none'){
+    const nextDue=shiftDate(t.due||todayStr(),t.recur);
+    tasks.push({...t,id:uid(),created:todayStr(),status:'todo',due:nextDue,
+      subtasks:(t.subtasks||[]).map(s=>({text:s.text,done:false}))});
+    toast(`Выполнено ✓ Следующая: ${fmtDate(nextDue)}`);
+  }
+  save();render();
+}
+function postpone(t){
+  t.due=shiftDate(t.due||todayStr(),'daily');
+  save();render();toast(`Перенесено на ${fmtDate(t.due)}`);
+}
+
+function onTaskClick(e){
+  if(suppressClick)return;
+  const card=e.target.closest('.task');if(!card)return;
+  const id=card.dataset.id, act=e.target.closest('[data-act]')?.dataset.act;
+  const t=tasks.find(x=>x.id===id);if(!t)return;
+  if(act==='toggle'){toggleDone(t)}
+  else if(act==='edit'){
+    editId=id;editSubs=(t.subtasks||[]).map(s=>({...s}));
+    $('formTitle').textContent='Редактировать задачу';$('btnDelete').style.display='block';
+    $('fTitle').value=t.title;$('fDue').value=t.due||'';$('fPrio').value=t.prio||'normal';
+    $('fStatus').value=t.status||'todo';$('fRecur').value=t.recur||'none';
+    $('fComment').value=t.comment||'';renderSubs();
+    fillDirs(t.dir);openSheet('sheetForm');
+  }
+}
+['list','dashView','splitTasks'].forEach(id=>$(id).addEventListener('click',onTaskClick));
+
+/* ---------- Свайпы: вправо = выполнено, влево = +1 день ---------- */
+let sw=null;
+['list','dashView','splitTasks'].forEach(id=>$(id).addEventListener('pointerdown',e=>{
+  const card=e.target.closest('.task');if(!card)return;
+  sw={el:card,id:card.dataset.id,startX:e.clientX,dx:0,active:false};
+}));
+document.addEventListener('pointermove',e=>{
+  if(!sw)return;
+  sw.dx=e.clientX-sw.startX;
+  if(Math.abs(sw.dx)>12)sw.active=true;
+  if(!sw.active)return;
+  const dx=Math.max(-150,Math.min(150,sw.dx));
+  sw.el.style.transform=`translateX(${dx}px)`;
+  sw.el.classList.toggle('sw-right',dx>40);
+  sw.el.classList.toggle('sw-left',dx<-40);
+});
+document.addEventListener('pointerup',()=>{
+  if(!sw)return;
+  const {el,dx,active,id}=sw;sw=null;
+  el.style.transform='';el.classList.remove('sw-right','sw-left');
+  if(!active)return;
+  suppressClick=true;setTimeout(()=>suppressClick=false,80);
+  const t=tasks.find(x=>x.id===id);if(!t)return;
+  if(dx>90)toggleDone(t);
+  else if(dx<-90)postpone(t);
+});
+
+/* ---------- Фильтры ---------- */
+document.addEventListener('click',e=>{
+  const fd=e.target.closest('[data-fd]');if(fd){filterDir=fd.dataset.fd;render();return}
+  const fs=e.target.closest('[data-fs]');if(fs){filterSt=fs.dataset.fs;render();return}
+});
+
+/* ---------- Меню: направления / экспорт / импорт / уведомления ---------- */
+function renderDirManage(){
+  $('dirManage').innerHTML=dirs.map((d,i)=>
+    `<button data-di="${i}">${esc(d)} <span style="float:right;color:var(--red)">✕</span></button>`).join('')
+    +'<button id="btnShowAddDir" style="color:var(--accent)">+ Добавить направление</button>';
+}
+$('mDirs').onclick=()=>{
+  const vis=$('dirManage').style.display!=='none';
+  $('dirManage').style.display=vis?'none':'block';
+  $('dirAddBox').style.display='none';
+};
+$('dirManage').addEventListener('click',e=>{
+  if(e.target.id==='btnShowAddDir'){$('dirAddBox').style.display='block';return}
+  const b=e.target.closest('[data-di]');if(!b)return;
+  const d=dirs[+b.dataset.di];
+  if(tasks.some(t=>t.dir===d)){toast('Есть задачи в этом направлении');return}
+  dirs.splice(+b.dataset.di,1);save();renderDirManage();render();
+});
+$('btnAddDir').onclick=()=>{
+  const v=$('fNewDir').value.trim();
+  if(!v||dirs.includes(v))return;
+  dirs.push(v);$('fNewDir').value='';save();renderDirManage();render();
+};
+
+function download(name,content,type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([content],{type}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+$('mExportMd').onclick=()=>{
+  const PRIO={high:'Высокий',normal:'Обычный',low:'Низкий'};
+  const lines=['| № | Код | Задача | Направление | Статус | Приоритет | Срок | Комментарий |',
+    '|---|-----|--------|-------------|--------|-----------|------|-------------|'];
+  tasks.forEach((t,i)=>{
+    const subs=(t.subtasks||[]);const sDone=subs.filter(s=>s.done).length;
+    const sub=subs.length?` (подзадачи ${sDone}/${subs.length})`:'';
+    lines.push(`| ${i+1} | ${t.code||''} | ${t.title}${sub} | ${t.dir} | ${STATUS[t.status]||t.status} | ${PRIO[t.prio]||''} | ${fmtDate(t.due)} | ${(t.comment||'').replace(/\n/g,' ')} |`)});
+  download(`Задачи_${todayStr()}.md`,lines.join('\n'),'text/markdown');
+  toast('Markdown-файл выгружен');
+};
+$('mExportJson').onclick=()=>{
+  download(`tasks_backup_${todayStr()}.json`,JSON.stringify({tasks,dirs},null,2),'application/json');
+  toast('Резервная копия выгружена');
+};
+$('mImportJson').onclick=()=>$('fileImport').click();
+$('fileImport').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{try{
+    const d=JSON.parse(r.result);
+    if(Array.isArray(d.tasks)){tasks=d.tasks;tasks.forEach(t=>{t.subtasks=t.subtasks||[];t.recur=t.recur||'none'})}
+    if(Array.isArray(d.dirs))dirs=d.dirs;
+    save();render();closeSheets();toast('Данные восстановлены');
+  }catch(err){toast('Ошибка: файл не подходит')}};
+  r.readAsText(f);e.target.value='';
+};
+
+/* ---------- Синхронизация с GitHub ---------- */
+const LS_GH_TOKEN='pwa_gh_token', LS_GH_DIRTY='pwa_dirty';
+const GH_REPO='dchekushkin/tasks-data', GH_FILE='tasks_data.json';
+const GH_API=`https://api.github.com/repos/${GH_REPO}/contents/${GH_FILE}`;
+let pushTimer=null;
+function ghToken(){return localStorage.getItem(LS_GH_TOKEN)||''}
+function ghHeaders(){const h={'Accept':'application/vnd.github+json'};if(ghToken())h.Authorization='Bearer '+ghToken();return h}
+function b64decode(b){return new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g,'')),c=>c.charCodeAt(0)))}
+function b64encode(s){return btoa(String.fromCharCode(...new TextEncoder().encode(s)))}
+function setSyncLabel(txt){const el=$('mGhStatus');if(el)el.textContent=txt}
+function markDirty(){localStorage.setItem(LS_GH_DIRTY,'1')}
+function schedulePush(){if(!ghToken())return;markDirty();clearTimeout(pushTimer);pushTimer=setTimeout(()=>pushSync(),2500)}
+async function ghGetSha(){const r=await fetch(GH_API+'?ts='+Date.now(),{headers:ghHeaders(),cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();return d.sha}
+async function pullSync(){
+  if(!ghToken()){toast('Сначала задай токен GitHub');return}
+  setSyncLabel('загружаю…');
+  try{
+    const r=await fetch(GH_API+'?ts='+Date.now(),{headers:ghHeaders(),cache:'no-store'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const d=await r.json();
+    const data=JSON.parse(b64decode(d.content));
+    if(Array.isArray(data.tasks)){tasks=data.tasks;tasks.forEach(t=>{t.subtasks=t.subtasks||[];t.recur=t.recur||'none'})}
+    if(Array.isArray(data.dirs)&&data.dirs.length)dirs=data.dirs;
+    localStorage.removeItem(LS_GH_DIRTY);
+    save(true);render();closeSheets();
+    setSyncLabel('загружено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
+    toast('Синхронизировано с GitHub');
+  }catch(e){setSyncLabel('ошибка загрузки');toast('Ошибка загрузки: '+e.message)}
+}
+async function pushSync(){
+  if(!ghToken())return;
+  setSyncLabel('отправляю…');
+  try{
+    const sha=await ghGetSha();
+    const payload=JSON.stringify({tasks,dirs},null,2);
+    const r=await fetch(GH_API,{method:'PUT',headers:{...ghHeaders(),'Content-Type':'application/json'},
+      body:JSON.stringify({message:'PWA sync '+todayStr(),content:b64encode(payload),sha})});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    localStorage.removeItem(LS_GH_DIRTY);
+    setSyncLabel('отправлено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
+  }catch(e){setSyncLabel('ошибка отправки');toast('Ошибка отправки: '+e.message)}
+}
+$('mGhToken').onclick=()=>{
+  const cur=ghToken();
+  const v=prompt('Токен GitHub (Personal Access Token с правом repo).\nВставь токен и нажми ОК:',cur);
+  if(v===null)return;
+  if(v.trim()){localStorage.setItem(LS_GH_TOKEN,v.trim());$('mGhToken').textContent='Токен GitHub: задан ✓';toast('Токен сохранён');pullSync()}
+  else{localStorage.removeItem(LS_GH_TOKEN);$('mGhToken').textContent='Токен GitHub: не задан';toast('Токен удалён')}
+};
+$('mGhPull').onclick=pullSync;
+$('mGhPush').onclick=pushSync;
+if(ghToken()){$('mGhToken').textContent='Токен GitHub: задан ✓'}
+/* При запуске: если были несохранённые локальные правки — отправляем, иначе подтягиваем свежие данные */
+if(ghToken()){(localStorage.getItem(LS_GH_DIRTY)?pushSync():pullSync()).catch(()=>{})}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ghToken()&&!localStorage.getItem(LS_GH_DIRTY))pullSync()});
+
+/* ---------- Напоминания (Notification API) ---------- */
+function updateNotifLabel(){
+  const p=('Notification' in window)?Notification.permission:'unsupported';
+  $('mNotif').textContent='Напоминания: '+({granted:'включены ✓',denied:'запрещены в браузере',default:'выключены',unsupported:'не поддерживаются'}[p]);
+}
+$('mNotif').onclick=async()=>{
+  if(!('Notification' in window)){toast('Браузер не поддерживает уведомления');return}
+  if(Notification.permission==='granted'){toast('Уже включены');return}
+  const p=await Notification.requestPermission();
+  updateNotifLabel();
+  toast(p==='granted'?'Напоминания включены':'Разрешение не выдано');
+};
+async function showNotif(title,body){
+  try{
+    if(navigator.serviceWorker){
+      const reg=await navigator.serviceWorker.getRegistration();
+      if(reg){reg.showNotification(title,{body,icon:'icon-192.png',badge:'icon-192.png'});return}
+    }
+    new Notification(title,{body});
+  }catch(e){/* молча */}
+}
+function checkReminders(){
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  const today=todayStr();
+  if(localStorage.getItem(LS_NOTIFIED)===today)return;
+  const active=tasks.filter(t=>t.status!=='done');
+  const over=active.filter(t=>t.due&&t.due<today).length;
+  const tod=active.filter(t=>t.due===today).length;
+  if(!over&&!tod)return;
+  showNotif('Мои задачи',(over?`Просрочено: ${over}. `:'')+(tod?`На сегодня: ${tod}`:''));
+  localStorage.setItem(LS_NOTIFIED,today);
+}
+
+/* ---------- Темы оформления ---------- */
+const LS_THEME='pwa_theme';
+const THEMES={
+  midnight:{label:'Midnight',vars:{'--bg':'#0f1115','--card':'#181c24','--card2':'#1f2430','--border':'#2a3040','--fg':'#e8eaf0','--muted':'#8b93a5','--accent':'#4f8cff','--green':'#34c77b','--yellow':'#e6b450','--red':'#ef5b6b'}},
+  oled:{label:'OLED Black',vars:{'--bg':'#000000','--card':'#111111','--card2':'#1c1c1c','--border':'#2a2a2a','--fg':'#f2f2f2','--muted':'#7d7d7d','--accent':'#0a84ff','--green':'#30d158','--yellow':'#ffd60a','--red':'#ff453a'}},
+  paper:{label:'Paper',vars:{'--bg':'#f5f5f2','--card':'#ffffff','--card2':'#ececea','--border':'#d9d9d4','--fg':'#1c1c1e','--muted':'#8a8a8e','--accent':'#007aff','--green':'#28a745','--yellow':'#b8860b','--red':'#d70015'}},
+  amethyst:{label:'Amethyst',vars:{'--bg':'#14101d','--card':'#1e1826','--card2':'#2a2136','--border':'#3a2f4d','--fg':'#ece8f4','--muted':'#9b8fb0','--accent':'#a06cd5','--green':'#34c77b','--yellow':'#e6b450','--red':'#ef5b6b'}},
+  gos:{label:'GosStyle',vars:{'--bg':'#eef3f9','--card':'#ffffff','--card2':'#e3ecf5','--border':'#c8d6e5','--fg':'#0d1b2e','--muted':'#5c6f8a','--accent':'#0d4cd3','--green':'#1e8e3e','--yellow':'#b06000','--red':'#d32f2f'}},
+  forest:{label:'Forest',vars:{'--bg':'#0e1512','--card':'#16211b','--card2':'#1f2d25','--border':'#2d4236','--fg':'#e6f0e9','--muted':'#87a08f','--accent':'#3fb96f','--green':'#34c77b','--yellow':'#e6b450','--red':'#ef5b6b'}},
+  mountains:{label:'Горы',imgs:['bg-mt-1.jpg','bg-mt-2.jpg','bg-mt-3.jpg','bg-mt-4.jpg','bg-mt-5.jpg','bg-mt-6.jpg'],vars:{'--bg':'#171020','--card':'rgba(30,20,42,.82)','--card2':'rgba(48,34,64,.88)','--border':'rgba(255,217,160,.25)','--fg':'#f0e6dc','--muted':'#b8a8bb','--accent':'#e08b5a','--green':'#34c77b','--yellow':'#ffd9a0','--red':'#ff8a8a'}},
+  bike:{label:'Дорога в горы',imgs:['bg-bike-1.jpg','bg-bike-2.jpg','bg-bike-3.jpg'],vars:{'--bg':'#15171c','--card':'rgba(24,26,32,.86)','--card2':'rgba(38,41,50,.9)','--border':'rgba(242,193,78,.3)','--fg':'#efe9df','--muted':'#9d968a','--accent':'#f2c14e','--green':'#34c77b','--yellow':'#f2c14e','--red':'#ff8a8a'}},
+  night:{label:'Ночной склон',img:'bg-night.jpg',vars:{'--bg':'#050a18','--card':'rgba(10,20,40,.86)','--card2':'rgba(16,32,58,.9)','--border':'rgba(94,234,212,.25)','--fg':'#e2ecf7','--muted':'#8ba0bd','--accent':'#5eead4','--green':'#34c77b','--yellow':'#e6b450','--red':'#ff9d9d'}}
+};
+function applyTheme(name){
+  const t=THEMES[name]||THEMES.midnight;
+  Object.entries(t.vars).forEach(([k,v])=>document.documentElement.style.setProperty(k,v));
+  const meta=document.querySelector('meta[name=theme-color]');
+  if(meta)meta.setAttribute('content',t.vars['--bg']);
+  const img=t.img||(t.imgs&&(localStorage.getItem('pwa_photo_'+name)||t.imgs[0]));
+  document.body.style.background=img
+    ?`linear-gradient(rgba(0,0,0,.3),rgba(0,0,0,.42)), url('${img}') center/cover no-repeat fixed ${t.vars['--bg']}`
+    :t.vars['--bg'];
+  localStorage.setItem(LS_THEME,name);
+}
+function renderThemeList(){
+  const cur=localStorage.getItem(LS_THEME)||'midnight';
+  let html=Object.entries(THEMES).map(([k,t])=>
+    `<button data-theme="${k}">${t.label}<span style="float:right;color:${t.vars['--accent']}">${k===cur?'● выбрана':'○'}</span></button>`).join('');
+  const t=THEMES[cur];
+  if(t&&t.imgs){
+    const sel=localStorage.getItem('pwa_photo_'+cur)||t.imgs[0];
+    html+=`<div class="photo-pick">${t.imgs.map(f=>
+      `<img src="${f}" data-ph="${f}" class="${f===sel?'sel':''}" alt="">`).join('')}</div>`;
+  }
+  $('themeList').innerHTML=html;
+}
+$('themeList').addEventListener('click',e=>{
+  const ph=e.target.closest('[data-ph]');
+  if(ph){
+    const cur=localStorage.getItem(LS_THEME)||'midnight';
+    localStorage.setItem('pwa_photo_'+cur,ph.dataset.ph);
+    applyTheme(cur);renderThemeList();return;
+  }
+  const b=e.target.closest('[data-theme]');if(!b)return;
+  applyTheme(b.dataset.theme);renderThemeList();toast('Тема: '+THEMES[b.dataset.theme].label);
+});
+
+/* ---------- Утилиты ---------- */
+let toastTimer;
+function toast(msg){
+  const t=$('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2200);
+}
+
+/* ---------- PWA ---------- */
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+applyTheme(localStorage.getItem(LS_THEME)||'midnight');
+render();
+setTimeout(checkReminders,3000);
+setInterval(checkReminders,60000);
+</script>
+</body>
+</html>
