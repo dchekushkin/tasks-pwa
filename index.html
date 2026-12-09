@@ -797,7 +797,29 @@ async function pushSync(){
   if(!ghToken())return;
   setSyncLabel('отправляю…');
   try{
-    const now=Date.now();
+    /* Мерж с удалённым перед записью — чтобы не затереть чужие правки (VS Code/коллега) */
+    try{
+      const remote=await ghRead(ghRepo());
+      const prev=new Set(load(LS_PUSHED,[]));
+      const rMap={};(remote.tasks||[]).forEach(t=>rMap[t.id]=t);
+      const lMap={};tasks.forEach(t=>lMap[t.id]=t);
+      const merged=[],seen=new Set();
+      const add=t=>{if(!seen.has(t.id)){seen.add(t.id);merged.push(t)}};
+      for(const t of tasks){
+        const r=rMap[t.id];
+        if(r)add((r.updated||0)>(t.updated||0)?r:t);
+        else if(!prev.has(t.id))add(t);   /* моя новая */
+        /* в prev, но нет на remote — удалена удалённо, не добавляем */
+      }
+      for(const t of (remote.tasks||[])){
+        if(seen.has(t.id))continue;
+        if(!(t.id in lMap)&&!prev.has(t.id))add(t); /* новая удалённая (VS Code/коллега) */
+        /* в prev, но нет локально — удалена мной */
+      }
+      tasks=merged;
+      if(Array.isArray(remote.dirs)&&remote.dirs.length)dirs=[...new Set([...dirs,...remote.dirs])];
+      save(true);render();
+    }catch(e){/* нет сети к чтению — пушим как есть */}
     await ghWrite(ghRepo(),{tasks,dirs},'PWA sync '+todayStr());
     if(isMainRepo()){
       const shared={tasks:tasks.filter(t=>!PRIVATE_DIRS.includes(t.dir)),dirs:dirs.filter(d=>!PRIVATE_DIRS.includes(d))};

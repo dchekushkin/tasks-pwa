@@ -284,6 +284,7 @@ SOURCES = [
 
 def build_mine_from_md(data):
     report, new_all = [], []
+    used_ids = {t.get("id") for t in data["tasks"]}
     for src in SOURCES:
         old_by_key = {(t.get("code", ""), t.get("title", "")): t
                       for t in data["tasks"] if t.get("dir") == src["dir"]}
@@ -298,7 +299,13 @@ def build_mine_from_md(data):
                     t["updated"] = now_ms()
             else:
                 n_new += 1
-                t = {"id": f"{src['prefix']}{n_new + 100000:05d}", "created": "", "subtasks": [],
+                # уникальный id: пропускаем уже занятые номера
+                cand = 100000 + n_new
+                while f"{src['prefix']}{cand:05d}" in used_ids:
+                    cand += 1
+                tid = f"{src['prefix']}{cand:05d}"
+                used_ids.add(tid)
+                t = {"id": tid, "created": "", "subtasks": [],
                      "recur": "none", "dir": src["dir"], "assignee": "", "updated": now_ms(), **r}
             rows.append(t)
         report.append(f"{src['dir']}: {len(rows)} задач (+{n_new} новых, -{len(old_by_key)})")
