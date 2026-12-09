@@ -208,7 +208,7 @@ header h1{font-size:1.25rem; font-weight:700}
     <span>Сегодня: <b id="stToday">0</b></span>
   </div>
   <div class="quickadd">
-    <input id="qaInput" placeholder="Быстрая задача — Enter для добавления" autocomplete="off">
+    <input id="qaInput" placeholder="Быстрая задача — Enter; «Общее: текст» задаёт направление" autocomplete="off">
   </div>
 </header>
 
@@ -315,6 +315,7 @@ header h1{font-size:1.25rem; font-weight:700}
   </details>
   <div class="menu-list" style="margin-top:10px">
     <button id="mNotif">Напоминания: …</button>
+    <button id="mDefDir">Направление по умолчанию: …</button>
     <button id="mDirs">Направления (добавить/удалить)</button>
     <button id="mExportMd">Экспорт в Markdown (таблица)</button>
     <button id="mExportJson">Резервная копия (JSON)</button>
@@ -527,10 +528,15 @@ $('btnMenu').onclick=()=>{renderDirManage();updateNotifLabel();renderThemeList()
 /* ---------- Быстрое добавление ---------- */
 $('qaInput').addEventListener('keydown',e=>{
   if(e.key!=='Enter')return;
-  const title=e.target.value.trim();if(!title)return;
-  tasks.push({id:uid(),code:'',created:todayStr(),title,
-    dir:filterDir!=='all'?filterDir:dirs[0],due:'',prio:'normal',status:'todo',comment:'',subtasks:[],recur:'none'});
-  e.target.value='';save();render();toast('Добавлено');
+  let title=e.target.value.trim();if(!title)return;
+  /* Префикс «Направление: текст» — например «Общее: позвонить в банк» */
+  let dir='';
+  const m=title.match(/^([^:]{1,20}):\s+(.+)$/);
+  if(m){const d=dirs.find(x=>x.toLowerCase()===m[1].trim().toLowerCase());if(d){dir=d;title=m[2].trim()}}
+  if(!dir)dir=filterDir!=='all'?filterDir:(localStorage.getItem('pwa_def_dir')||dirs[0]);
+  tasks.push({id:uid(),code:'',created:todayStr(),title,updated:Date.now(),changedBy:myName||'',
+    dir,due:'',prio:'normal',status:'todo',comment:'',subtasks:[],recur:'none',assignee:''});
+  e.target.value='';save();render();toast('Добавлено → '+dir);
 });
 
 /* ---------- Поиск ---------- */
@@ -801,6 +807,16 @@ async function pushSync(){
     setSyncLabel('отправлено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){setSyncLabel('ошибка отправки');toast('Ошибка отправки: '+e.message)}
 }
+function updDefDirLabel(){const d=localStorage.getItem('pwa_def_dir');$('mDefDir').textContent='Направление по умолчанию: '+(d||dirs[0])}
+updDefDirLabel();
+$('mDefDir').onclick=()=>{
+  const v=prompt('Куда падать быстрым задачам, когда выбран чип «Все»?\nДоступно: '+dirs.join(', ')+'\n(пусто = первое в списке)',localStorage.getItem('pwa_def_dir')||'');
+  if(v===null)return;
+  const d=v.trim();
+  if(!d){localStorage.removeItem('pwa_def_dir')}
+  else{const found=dirs.find(x=>x.toLowerCase()===d.toLowerCase());if(!found){toast('Нет такого направления');return}localStorage.setItem('pwa_def_dir',found)}
+  updDefDirLabel();
+};
 $('mMyName').onclick=()=>{
   const v=prompt('Твоё имя — в точности как в поле «Ответственный» у задач.\nНужно для фильтра «Мои» и уведомлений о закрытых задачах:',myName);
   if(v===null)return;

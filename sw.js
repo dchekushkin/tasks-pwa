@@ -1,4 +1,4 @@
-const CACHE='tasks-pwa-v15';
+const CACHE='tasks-pwa-v16';
 const ASSETS=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png',
   './bg-night.jpg',
   './bg-bike-1.jpg','./bg-bike-2.jpg','./bg-bike-3.jpg',
