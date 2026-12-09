@@ -265,6 +265,11 @@ header h1{font-size:1.25rem; font-weight:700}
     </select>
   </div>
   <div class="field">
+    <label>Ответственный</label>
+    <input id="fAssignee" placeholder="Кто делает (пусто — без назначения)" list="assigneeList" autocomplete="off">
+    <datalist id="assigneeList"></datalist>
+  </div>
+  <div class="field">
     <label>Подзадачи</label>
     <div class="subs-list" id="subsList"></div>
     <div class="sub-add">
@@ -294,6 +299,7 @@ header h1{font-size:1.25rem; font-weight:700}
   </div>
   <div class="sect">Синхронизация с GitHub</div>
   <div class="menu-list">
+    <button id="mMyName">Моё имя: не задано</button>
     <button id="mGhToken">Токен GitHub: не задан</button>
     <button id="mGhPull">⬇ Загрузить с GitHub</button>
     <button id="mGhPush">⬆ Отправить на GitHub</button>
@@ -322,7 +328,9 @@ function load(k,def){try{const v=JSON.parse(localStorage.getItem(k));return v??d
 function save(noSync){localStorage.setItem(LS_TASKS,JSON.stringify(tasks));localStorage.setItem(LS_DIRS,JSON.stringify(dirs));if(!noSync)schedulePush()}
 
 /* ---------- Состояние UI ---------- */
-let filterDir='all', filterSt='active', editId=null, editSubs=[], searchQ='', suppressClick=false;
+const LS_WHO='pwa_who', LS_SNAP='pwa_done_snap';
+let myName=localStorage.getItem(LS_WHO)||'';
+let filterDir='all', filterSt=localStorage.getItem('pwa_filterst')||(myName?'mine':'active'), editId=null, editSubs=[], searchQ='', suppressClick=false;
 const $=id=>document.getElementById(id);
 
 const STATUS={todo:'К выполнению',doing:'В работе',done:'Выполнено'};
@@ -343,9 +351,11 @@ function shiftDate(base,recur){
 function renderFilters(){
   $('dirFilters').innerHTML=['all',...dirs].map(d=>
     `<div class="chip ${filterDir===d?'on':''}" data-fd="${esc(d)}">${d==='all'?'Все':esc(d)}</div>`).join('');
-  const sf=[['active','Активные'],['todo','К выполнению'],['doing','В работе'],['done','Выполненные'],['all','Все']];
+  const sf=[...(myName?[['mine','Мои']]:[]),['active','Активные'],['todo','К выполнению'],['doing','В работе'],['done','Выполненные'],['all','Все']];
   $('stFilters').innerHTML=sf.map(([v,l])=>
     `<div class="chip ${filterSt===v?'on':''}" data-fs="${v}">${l}</div>`).join('');
+  const al=[...new Set(tasks.map(t=>t.assignee).filter(Boolean))];
+  const dl=$('assigneeList');if(dl)dl.innerHTML=al.map(a=>`<option value="${esc(a)}">`).join('');
 }
 function updateStats(){
   const today=todayStr();
@@ -379,6 +389,7 @@ function taskCard(t){
         ${t.due?`<span class="tag due ${over?'overdue':todayCls?'today':''}">${fmtDate(t.due)}</span>`:''}
         ${t.recur&&t.recur!=='none'?`<span class="tag">${RECUR[t.recur]}</span>`:''}
         ${t.prio==='high'?'<span class="tag prio-high">высокий</span>':''}
+        ${t.assignee?`<span class="tag" style="border-color:var(--acc)">👤 ${esc(t.assignee)}</span>`:''}
       </div>
       ${subs.length?`<div class="pbar"><i style="width:${Math.round(sDone/subs.length*100)}%"></i></div>
         <div class="pbar-label">Подзадачи: ${sDone}/${subs.length}</div>`:''}
@@ -388,7 +399,8 @@ function taskCard(t){
 }
 function renderList(){
   let list=tasks.filter(t=>(filterDir==='all'||t.dir===filterDir));
-  if(filterSt==='active')list=list.filter(t=>t.status!=='done');
+  if(filterSt==='mine')list=list.filter(t=>t.status!=='done'&&(t.assignee||'')===myName);
+  else if(filterSt==='active')list=list.filter(t=>t.status!=='done');
   else if(filterSt!=='all')list=list.filter(t=>t.status===filterSt);
   if(searchQ)list=list.filter(t=>(t.title+' '+(t.comment||'')).toLowerCase().includes(searchQ));
   sortTasks(list);
@@ -447,7 +459,8 @@ function renderSplit(){
     return `<div class="split-dir ${d===splitDir?'on':''}" data-sd="${esc(d)}"><span>${esc(d)}</span><span class="cnt">${n}</span></div>`;
   }).join('');
   let list=tasks.filter(t=>t.dir===splitDir);
-  if(filterSt==='active')list=list.filter(t=>t.status!=='done');
+  if(filterSt==='mine')list=list.filter(t=>t.status!=='done'&&(t.assignee||'')===myName);
+  else if(filterSt==='active')list=list.filter(t=>t.status!=='done');
   else if(filterSt!=='all')list=list.filter(t=>t.status===filterSt);
   if(searchQ)list=list.filter(t=>(t.title+' '+(t.comment||'')).toLowerCase().includes(searchQ));
   sortTasks(list);
@@ -468,7 +481,7 @@ function fillDirs(sel){$('fDir').innerHTML=dirs.map(d=>`<option ${d===sel?'selec
 $('fabAdd').onclick=()=>{
   editId=null;editSubs=[];$('formTitle').textContent='Новая задача';$('btnDelete').style.display='none';
   $('fTitle').value='';$('fDue').value='';$('fPrio').value='normal';$('fStatus').value='todo';
-  $('fRecur').value='none';$('fComment').value='';renderSubs();
+  $('fRecur').value='none';$('fComment').value='';$('fAssignee').value='';renderSubs();
   fillDirs(filterDir!=='all'?filterDir:dirs[0]);
   openSheet('sheetForm');setTimeout(()=>$('fTitle').focus(),300);
 };
@@ -515,6 +528,7 @@ $('btnSave').onclick=()=>{
   if(!title){toast('Введи название задачи');return}
   const data={title,dir:$('fDir').value,due:$('fDue').value,prio:$('fPrio').value,
     status:$('fStatus').value,recur:$('fRecur').value,comment:$('fComment').value.trim(),
+    assignee:$('fAssignee').value.trim(),changedBy:myName||'',
     subtasks:editSubs.slice()};
   if(editId){const t=tasks.find(x=>x.id===editId);if(t)Object.assign(t,data)}
   else tasks.push({id:uid(),code:'',created:todayStr(),...data});
@@ -528,6 +542,7 @@ $('btnDelete').onclick=()=>{
 
 function toggleDone(t){
   t.status=t.status==='done'?'todo':'done';
+  if(myName)t.changedBy=myName;
   if(t.status==='done'&&t.recur&&t.recur!=='none'){
     const nextDue=shiftDate(t.due||todayStr(),t.recur);
     tasks.push({...t,id:uid(),created:todayStr(),status:'todo',due:nextDue,
@@ -552,7 +567,7 @@ function onTaskClick(e){
     $('formTitle').textContent='Редактировать задачу';$('btnDelete').style.display='block';
     $('fTitle').value=t.title;$('fDue').value=t.due||'';$('fPrio').value=t.prio||'normal';
     $('fStatus').value=t.status||'todo';$('fRecur').value=t.recur||'none';
-    $('fComment').value=t.comment||'';renderSubs();
+    $('fComment').value=t.comment||'';$('fAssignee').value=t.assignee||'';renderSubs();
     fillDirs(t.dir);openSheet('sheetForm');
   }
 }
@@ -588,7 +603,7 @@ document.addEventListener('pointerup',()=>{
 /* ---------- Фильтры ---------- */
 document.addEventListener('click',e=>{
   const fd=e.target.closest('[data-fd]');if(fd){filterDir=fd.dataset.fd;render();return}
-  const fs=e.target.closest('[data-fs]');if(fs){filterSt=fs.dataset.fs;render();return}
+  const fs=e.target.closest('[data-fs]');if(fs){filterSt=fs.dataset.fs;localStorage.setItem('pwa_filterst',filterSt);render();return}
 });
 
 /* ---------- Меню: направления / экспорт / импорт / уведомления ---------- */
@@ -658,6 +673,18 @@ function ghHeaders(){const h={'Accept':'application/vnd.github+json'};if(ghToken
 function b64decode(b){return new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g,'')),c=>c.charCodeAt(0)))}
 function b64encode(s){return btoa(String.fromCharCode(...new TextEncoder().encode(s)))}
 function setSyncLabel(txt){const el=$('mGhStatus');if(el)el.textContent=txt}
+function updateSnap(){const ns={};tasks.forEach(t=>ns[t.id]=t.status);localStorage.setItem(LS_SNAP,JSON.stringify(ns))}
+function notifyClosedByOthers(){
+  const snap=load(LS_SNAP,{});
+  const firstRun=Object.keys(snap).length===0;
+  const news=tasks.filter(t=>t.status==='done'&&snap[t.id]&&snap[t.id]!=='done'&&t.changedBy&&t.changedBy!==myName);
+  updateSnap();
+  if(!news.length||firstRun)return;
+  news.forEach(t=>{
+    if('Notification' in window&&Notification.permission==='granted')showNotif('Задача закрыта',`${t.changedBy}: ${t.title}`);
+  });
+  toast(news.map(t=>`✔ ${t.changedBy} закрыл: ${t.title}`).join(' | '));
+}
 function markDirty(){localStorage.setItem(LS_GH_DIRTY,'1')}
 function schedulePush(){if(!ghToken())return;markDirty();clearTimeout(pushTimer);pushTimer=setTimeout(()=>pushSync(),2500)}
 async function ghGetSha(){const r=await fetch(GH_API+'?ts='+Date.now(),{headers:ghHeaders(),cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();return d.sha}
@@ -673,6 +700,7 @@ async function pullSync(){
     if(Array.isArray(data.dirs)&&data.dirs.length)dirs=data.dirs;
     localStorage.removeItem(LS_GH_DIRTY);
     save(true);render();closeSheets();
+    notifyClosedByOthers();
     setSyncLabel('загружено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
     toast('Синхронизировано с GitHub');
   }catch(e){setSyncLabel('ошибка загрузки');toast('Ошибка загрузки: '+e.message)}
@@ -687,9 +715,20 @@ async function pushSync(){
       body:JSON.stringify({message:'PWA sync '+todayStr(),content:b64encode(payload),sha})});
     if(!r.ok)throw new Error('HTTP '+r.status);
     localStorage.removeItem(LS_GH_DIRTY);
+    updateSnap();
     setSyncLabel('отправлено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){setSyncLabel('ошибка отправки');toast('Ошибка отправки: '+e.message)}
 }
+$('mMyName').onclick=()=>{
+  const v=prompt('Твоё имя — в точности как в поле «Ответственный» у задач.\nНужно для фильтра «Мои» и уведомлений о закрытых задачах:',myName);
+  if(v===null)return;
+  myName=v.trim();
+  if(myName)localStorage.setItem(LS_WHO,myName);else localStorage.removeItem(LS_WHO);
+  $('mMyName').textContent='Моё имя: '+(myName||'не задано');
+  if(filterSt==='mine'&&!myName){filterSt='active';localStorage.setItem('pwa_filterst','active')}
+  render();
+};
+if(myName)$('mMyName').textContent='Моё имя: '+myName;
 $('mGhToken').onclick=()=>{
   const cur=ghToken();
   const v=prompt('Токен GitHub (Personal Access Token с правом repo).\nВставь токен и нажми ОК:',cur);
