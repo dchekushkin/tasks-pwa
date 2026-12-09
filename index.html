@@ -769,8 +769,8 @@ function mergeShared(mine,shared){
   const dirsU=[...new Set([...(mine.dirs||[]),...(shared.dirs||[])])];
   return {tasks:res,dirs:dirsU};
 }
-async function pullSync(){
-  if(!ghToken()){toast('Сначала задай токен GitHub');return}
+async function pullSync(quiet){
+  if(!ghToken()){if(!quiet)toast('Сначала задай токен GitHub');return}
   setSyncLabel('загружаю…');
   try{
     let data=await ghRead(ghRepo());
@@ -789,9 +789,9 @@ async function pullSync(){
     save(true);render();closeSheets();
     notifyClosedByOthers();
     setSyncLabel('загружено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
-    toast('Синхронизировано с GitHub');
+    if(!quiet)toast('Синхронизировано с GitHub');
     if(needPush){markDirty();pushSync()}  /* отдать мерж обратно в оба репо */
-  }catch(e){setSyncLabel('ошибка загрузки');toast('Ошибка загрузки: '+e.message)}
+  }catch(e){setSyncLabel('ошибка загрузки');if(!quiet)toast('Ошибка загрузки: '+e.message)}
 }
 async function pushSync(){
   if(!ghToken())return;
@@ -849,7 +849,13 @@ $('mGhPush').onclick=pushSync;
 if(ghToken()){$('mGhToken').textContent='Токен GitHub: задан ✓'}
 /* При запуске: если были несохранённые локальные правки — отправляем, иначе подтягиваем свежие данные */
 if(ghToken()){(localStorage.getItem(LS_GH_DIRTY)?pushSync():pullSync()).catch(()=>{})}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ghToken()&&!localStorage.getItem(LS_GH_DIRTY))pullSync()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ghToken()&&!localStorage.getItem(LS_GH_DIRTY))pullSync(true)});
+/* Автоподтягивание каждые 5 минут, пока приложение открыто и нет открытых окон/несохранённых правок */
+setInterval(()=>{
+  if(document.hidden||!ghToken()||localStorage.getItem(LS_GH_DIRTY))return;
+  if(document.querySelector('.sheet.open'))return;
+  pullSync(true);
+},5*60*1000);
 
 /* ---------- Напоминания (Notification API) ---------- */
 function updateNotifLabel(){
