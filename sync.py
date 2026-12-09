@@ -42,6 +42,19 @@ TASK_MD = os.path.join(PN, "task.md")
 ST_MD_TO_JSON = {"🕒 Новое": "todo", "⚙️ В работе": "doing", "✅ Готово": "done", "🛑 Блокировано": "doing"}
 ST_JSON_TO_MD = {"todo": "🕒 Новое", "doing": "⚙️ В работе", "done": "✅ Готово"}
 URGENT_RE = re.compile(r"^[\s🚨🔥]+")
+ASSIGNEE_RE = re.compile(r"@([A-Za-zА-Яа-яЁё][\w.\-]*)")
+
+
+def extract_assignee(r):
+    """@Имя в названии (или комментарии) -> поле assignee; из названия метка убирается."""
+    m = ASSIGNEE_RE.search(r["title"])
+    if m:
+        r["assignee"] = m.group(1)
+        r["title"] = ASSIGNEE_RE.sub("", r["title"]).strip()
+    else:
+        m = ASSIGNEE_RE.search(r.get("comment", ""))
+        r["assignee"] = m.group(1) if m else ""
+    return r
 FIELDS = ("code", "title", "due", "status", "comment", "prio", "section")
 
 
@@ -114,10 +127,10 @@ def parse_mb():
         code = code.replace("**", "").strip()
         code = "" if code in ("-", "—") else code
         urgent = bool(URGENT_RE.match(title))
-        out.append({"code": code, "title": clean_title(title), "due": parse_date_any(due),
+        out.append(extract_assignee({"code": code, "title": clean_title(title), "due": parse_date_any(due),
                     "status": ST_MD_TO_JSON.get(status, "todo"),
                     "comment": comment.replace("<br>", "; "),
-                    "prio": "high" if urgent else "normal", "section": ""})
+                    "prio": "high" if urgent else "normal", "section": ""}))
     return out
 
 
@@ -135,11 +148,11 @@ def parse_ba():
             continue
         code, title, status, prio, due, comment = cells[:6]
         urgent = bool(URGENT_RE.match(title)) or prio == "Высокий" or "🚨" in due
-        out.append({"code": code.replace("**", "").strip(), "title": clean_title(title),
+        out.append(extract_assignee({"code": code.replace("**", "").strip(), "title": clean_title(title),
                     "due": parse_date_any(due),
                     "status": ST_MD_TO_JSON.get(status, "todo"),
                     "comment": comment.replace("<br>", "; "),
-                    "prio": "high" if urgent else "normal", "section": section})
+                    "prio": "high" if urgent else "normal", "section": section}))
     return out
 
 
@@ -160,9 +173,9 @@ def parse_task():
         due = parse_date_any(dm.group(1)) if dm else ""
         title = re.split(r"[, ]*—?\s*срок:", body)[0].rstrip(" ,—")
         urgent = bool(URGENT_RE.match(title))
-        out.append({"code": "", "title": clean_title(title), "due": due,
+        out.append(extract_assignee({"code": "", "title": clean_title(title), "due": due,
                     "status": "done" if (done or sec_done) else "todo",
-                    "comment": "", "prio": "high" if urgent else "normal", "section": section})
+                    "comment": "", "prio": "high" if urgent else "normal", "section": section}))
     return out
 
 
@@ -177,6 +190,8 @@ def write_mb(tasks):
         title = t["title"].replace("|", "/")
         if t.get("prio") == "high":
             title = "🚨 " + title
+        if t.get("assignee"):
+            title += f" @{t['assignee']}"
         comment = (t.get("comment") or "").replace("|", "/")
         lines.append(f"| {i} | {code} | {title} | {date_to_md(t.get('due',''))} | "
                      f"{ST_JSON_TO_MD.get(t.get('status'), '🕒 Новое')} | {comment} |")
@@ -203,6 +218,8 @@ def write_ba(tasks):
             title = t["title"].replace("|", "/")
             if t.get("prio") == "high":
                 title = "🚨 " + title
+            if t.get("assignee"):
+                title += f" @{t['assignee']}"
             comment = (t.get("comment") or "").replace("|", "/")
             lines.append(f"| {t.get('code','')} | {title} | {ST_JSON_TO_MD.get(t.get('status'), '🕒 Новое')} | "
                          f"{'Высокий' if t.get('prio')=='high' else '—'} | {date_to_md(t.get('due',''))} | {comment} |")
@@ -219,6 +236,8 @@ def write_task(tasks):
         title = t["title"]
         if t.get("prio") == "high":
             title = "🚨 " + title
+        if t.get("assignee"):
+            title += f" @{t['assignee']}"
         line = f"- [ ] {title}"
         if t.get("comment"):
             line += f" — {t['comment']}"
@@ -295,6 +314,9 @@ def build_mine_from_md(data):
                 t = dict(old_by_key.pop(key))
                 changed = any(t.get(k, "") != r[k] for k in FIELDS)
                 t.update({k: r[k] for k in FIELDS})
+                if r.get("assignee") and t.get("assignee", "") != r["assignee"]:
+                    t["assignee"] = r["assignee"]
+                    changed = True
                 if changed:
                     t["updated"] = now_ms()
             else:

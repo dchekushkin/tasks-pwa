@@ -384,7 +384,10 @@ function renderFilters(){
 }
 function updateStats(){
   const today=todayStr();
-  const active=tasks.filter(t=>t.status!=='done');
+  /* Статистика по текущим фильтрам (направление + «Мои»/статус) */
+  let base=tasks.filter(t=>(filterDir==='all'||t.dir===filterDir));
+  if(filterSt==='mine')base=base.filter(t=>(t.assignee||'')===myName);
+  const active=base.filter(t=>t.status!=='done');
   $('stActive').textContent=active.length;
   $('stOver').textContent=active.filter(t=>t.due&&t.due<today).length;
   $('stToday').textContent=active.filter(t=>t.due===today).length;
