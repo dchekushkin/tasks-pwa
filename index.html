@@ -709,6 +709,7 @@ $('fileImport').onchange=e=>{
 /* ---------- Синхронизация с GitHub ---------- */
 const LS_GH_TOKEN='pwa_gh_token', LS_GH_DIRTY='pwa_dirty', LS_GH_REPO='pwa_gh_repo', LS_PUSHED='pwa_pushed_ids';
 const MAIN_REPO='dchekushkin/tasks-data', SHARED_REPO='dchekushkin/tasks-shared', GH_FILE='tasks_data.json';
+const PRIVATE_DIRS=['Личное','Общее'];
 function ghRepo(){return localStorage.getItem(LS_GH_REPO)||MAIN_REPO}
 function isMainRepo(){return ghRepo()===MAIN_REPO}
 function ghApiFile(repo){return `https://api.github.com/repos/${repo}/contents/${GH_FILE}`}
@@ -755,7 +756,7 @@ function mergeShared(mine,shared){
   for(const t of (mine.tasks||[])){
     const s=sMap[t.id];
     if(s)pushT((s.updated||0)>(t.updated||0)?s:t);
-    else if(t.dir==='Личное')pushT(t);
+    else if(PRIVATE_DIRS.includes(t.dir))pushT(t);
     else if(!prev.has(t.id))pushT(t);   /* моя новая, ещё не ушла в общий */
     /* иначе — удалена коллегой */
   }
@@ -798,7 +799,7 @@ async function pushSync(){
     const now=Date.now();
     await ghWrite(ghRepo(),{tasks,dirs},'PWA sync '+todayStr());
     if(isMainRepo()){
-      const shared={tasks:tasks.filter(t=>t.dir!=='Личное'),dirs:dirs.filter(d=>d!=='Личное')};
+      const shared={tasks:tasks.filter(t=>!PRIVATE_DIRS.includes(t.dir)),dirs:dirs.filter(d=>!PRIVATE_DIRS.includes(d))};
       try{await ghWrite(SHARED_REPO,shared,'PWA sync (shared) '+todayStr())}catch(e){/* коллега писал одновременно — поправит следующий цикл */}
     }
     localStorage.removeItem(LS_GH_DIRTY);

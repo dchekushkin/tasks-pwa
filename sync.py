@@ -33,7 +33,7 @@ PN = r"C:\Users\ChekushkinDP\Documents\Работа\ИИ\Project_notes"
 JSON_PATH = os.path.join(DATA_DIR, "tasks_data.json")
 META_PATH = os.path.join(DATA_DIR, "sync_meta.json")
 SHARED_JSON = os.path.join(SHARED_DIR, "tasks_data.json")
-PERSONAL_DIR = "Личное"
+PERSONAL_DIRS = ("Личное", "Общее")
 
 MB_MD = os.path.join(PN, "Задачи_МБ_2026.md")
 BA_MD = os.path.join(PN, "БА.md")
@@ -253,7 +253,7 @@ def merge_shared(mine, shared, prev_ids):
         s = s_map.get(t["id"])
         if s:
             push_t(s if (s.get("updated", 0) > t.get("updated", 0)) else t)
-        elif t.get("dir") == PERSONAL_DIR:
+        elif t.get("dir") in PERSONAL_DIRS:
             push_t(t)
         elif t["id"] not in prev:
             push_t(t)  # моя новая, ещё не уходила в общий
@@ -269,8 +269,8 @@ def merge_shared(mine, shared, prev_ids):
 
 
 def filtered_shared(data):
-    return {"tasks": [t for t in data["tasks"] if t.get("dir") != PERSONAL_DIR],
-            "dirs": [d for d in data["dirs"] if d != PERSONAL_DIR]}
+    return {"tasks": [t for t in data["tasks"] if t.get("dir") not in PERSONAL_DIRS],
+            "dirs": [d for d in data["dirs"] if d not in PERSONAL_DIRS]}
 
 
 # ---------- Команды ----------
