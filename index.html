@@ -657,7 +657,8 @@ function renderDirManage(){
 }
 $('mDirs').onclick=()=>{
   const vis=$('dirManage').style.display!=='none';
-  $('dirManage').style.display=vis?'none':'block';
+  if(vis){$('dirManage').style.display='none'}
+  else{renderDirManage();$('dirManage').style.display='block'}
   $('dirAddBox').style.display='none';
 };
 $('dirManage').addEventListener('click',e=>{
