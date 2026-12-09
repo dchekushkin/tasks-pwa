@@ -301,6 +301,7 @@ header h1{font-size:1.25rem; font-weight:700}
   <div class="menu-list">
     <button id="mMyName">Моё имя: не задано</button>
     <button id="mGhToken">Токен GitHub: не задан</button>
+    <button id="mGhRepo">Репозиторий: …</button>
     <button id="mGhPull">⬇ Загрузить с GitHub</button>
     <button id="mGhPush">⬆ Отправить на GitHub</button>
     <button id="mGhStatus" disabled style="opacity:.7;cursor:default">ещё не синхронизировано</button>
@@ -528,7 +529,7 @@ $('btnSave').onclick=()=>{
   if(!title){toast('Введи название задачи');return}
   const data={title,dir:$('fDir').value,due:$('fDue').value,prio:$('fPrio').value,
     status:$('fStatus').value,recur:$('fRecur').value,comment:$('fComment').value.trim(),
-    assignee:$('fAssignee').value.trim(),changedBy:myName||'',
+    assignee:$('fAssignee').value.trim(),changedBy:myName||'',updated:Date.now(),
     subtasks:editSubs.slice()};
   if(editId){const t=tasks.find(x=>x.id===editId);if(t)Object.assign(t,data)}
   else tasks.push({id:uid(),code:'',created:todayStr(),...data});
@@ -542,6 +543,7 @@ $('btnDelete').onclick=()=>{
 
 function toggleDone(t){
   t.status=t.status==='done'?'todo':'done';
+  t.updated=Date.now();
   if(myName)t.changedBy=myName;
   if(t.status==='done'&&t.recur&&t.recur!=='none'){
     const nextDue=shiftDate(t.due||todayStr(),t.recur);
@@ -664,9 +666,11 @@ $('fileImport').onchange=e=>{
 };
 
 /* ---------- Синхронизация с GitHub ---------- */
-const LS_GH_TOKEN='pwa_gh_token', LS_GH_DIRTY='pwa_dirty';
-const GH_REPO='dchekushkin/tasks-data', GH_FILE='tasks_data.json';
-const GH_API=`https://api.github.com/repos/${GH_REPO}/contents/${GH_FILE}`;
+const LS_GH_TOKEN='pwa_gh_token', LS_GH_DIRTY='pwa_dirty', LS_GH_REPO='pwa_gh_repo', LS_PUSHED='pwa_pushed_ids';
+const MAIN_REPO='dchekushkin/tasks-data', SHARED_REPO='dchekushkin/tasks-shared', GH_FILE='tasks_data.json';
+function ghRepo(){return localStorage.getItem(LS_GH_REPO)||MAIN_REPO}
+function isMainRepo(){return ghRepo()===MAIN_REPO}
+function ghApiFile(repo){return `https://api.github.com/repos/${repo}/contents/${GH_FILE}`}
 let pushTimer=null;
 function ghToken(){return localStorage.getItem(LS_GH_TOKEN)||''}
 function ghHeaders(){const h={'Accept':'application/vnd.github+json'};if(ghToken())h.Authorization='Bearer '+ghToken();return h}
@@ -687,15 +691,55 @@ function notifyClosedByOthers(){
 }
 function markDirty(){localStorage.setItem(LS_GH_DIRTY,'1')}
 function schedulePush(){if(!ghToken())return;markDirty();clearTimeout(pushTimer);pushTimer=setTimeout(()=>pushSync(),2500)}
-async function ghGetSha(){const r=await fetch(GH_API+'?ts='+Date.now(),{headers:ghHeaders(),cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();return d.sha}
+async function ghGetSha(repo){const r=await fetch(ghApiFile(repo)+'?ts='+Date.now(),{headers:ghHeaders(),cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const d=await r.json();return d.sha}
+async function ghRead(repo){
+  const r=await fetch(ghApiFile(repo)+'?ts='+Date.now(),{headers:ghHeaders(),cache:'no-store'});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const d=await r.json();return JSON.parse(b64decode(d.content));
+}
+async function ghWrite(repo,data,msg){
+  const sha=await ghGetSha(repo);
+  const r=await fetch(ghApiFile(repo),{method:'PUT',headers:{...ghHeaders(),'Content-Type':'application/json'},
+    body:JSON.stringify({message:msg,content:b64encode(JSON.stringify(data,null,2)),sha})});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+}
+/* Мерж моего файла и общего (без «Личное»). Конфликт одной задачи — по времени правки; удаления — по снимку pushed_ids. */
+function mergeShared(mine,shared){
+  const prev=new Set(load(LS_PUSHED,[]));
+  const mMap={},sMap={};
+  (mine.tasks||[]).forEach(t=>mMap[t.id]=t);
+  (shared.tasks||[]).forEach(t=>sMap[t.id]=t);
+  const res=[],seen=new Set();
+  const pushT=t=>{if(!seen.has(t.id)){seen.add(t.id);res.push(t)}};
+  for(const t of (mine.tasks||[])){
+    const s=sMap[t.id];
+    if(s)pushT((s.updated||0)>(t.updated||0)?s:t);
+    else if(t.dir==='Личное')pushT(t);
+    else if(!prev.has(t.id))pushT(t);   /* моя новая, ещё не ушла в общий */
+    /* иначе — удалена коллегой */
+  }
+  for(const t of (shared.tasks||[])){
+    if(seen.has(t.id))continue;
+    if(!(t.id in mMap)&&!prev.has(t.id))pushT(t); /* новая от коллеги */
+    /* если была в prev, но нет у меня — удалена мной */
+  }
+  const dirsU=[...new Set([...(mine.dirs||[]),...(shared.dirs||[])])];
+  return {tasks:res,dirs:dirsU};
+}
 async function pullSync(){
   if(!ghToken()){toast('Сначала задай токен GitHub');return}
   setSyncLabel('загружаю…');
   try{
-    const r=await fetch(GH_API+'?ts='+Date.now(),{headers:ghHeaders(),cache:'no-store'});
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    const d=await r.json();
-    const data=JSON.parse(b64decode(d.content));
+    let data=await ghRead(ghRepo());
+    let needPush=false;
+    if(isMainRepo()){
+      try{
+        const shared=await ghRead(SHARED_REPO);
+        const merged=mergeShared(data,shared);
+        needPush=JSON.stringify(merged.tasks)!==JSON.stringify(data.tasks);
+        data=merged;
+      }catch(e){/* общий репо недоступен — работаем со своим */}
+    }
     if(Array.isArray(data.tasks)){tasks=data.tasks;tasks.forEach(t=>{t.subtasks=t.subtasks||[];t.recur=t.recur||'none'})}
     if(Array.isArray(data.dirs)&&data.dirs.length)dirs=data.dirs;
     localStorage.removeItem(LS_GH_DIRTY);
@@ -703,18 +747,21 @@ async function pullSync(){
     notifyClosedByOthers();
     setSyncLabel('загружено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
     toast('Синхронизировано с GitHub');
+    if(needPush){markDirty();pushSync()}  /* отдать мерж обратно в оба репо */
   }catch(e){setSyncLabel('ошибка загрузки');toast('Ошибка загрузки: '+e.message)}
 }
 async function pushSync(){
   if(!ghToken())return;
   setSyncLabel('отправляю…');
   try{
-    const sha=await ghGetSha();
-    const payload=JSON.stringify({tasks,dirs},null,2);
-    const r=await fetch(GH_API,{method:'PUT',headers:{...ghHeaders(),'Content-Type':'application/json'},
-      body:JSON.stringify({message:'PWA sync '+todayStr(),content:b64encode(payload),sha})});
-    if(!r.ok)throw new Error('HTTP '+r.status);
+    const now=Date.now();
+    await ghWrite(ghRepo(),{tasks,dirs},'PWA sync '+todayStr());
+    if(isMainRepo()){
+      const shared={tasks:tasks.filter(t=>t.dir!=='Личное'),dirs:dirs.filter(d=>d!=='Личное')};
+      try{await ghWrite(SHARED_REPO,shared,'PWA sync (shared) '+todayStr())}catch(e){/* коллега писал одновременно — поправит следующий цикл */}
+    }
     localStorage.removeItem(LS_GH_DIRTY);
+    localStorage.setItem(LS_PUSHED,JSON.stringify(tasks.map(t=>t.id)));
     updateSnap();
     setSyncLabel('отправлено '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){setSyncLabel('ошибка отправки');toast('Ошибка отправки: '+e.message)}
@@ -729,6 +776,14 @@ $('mMyName').onclick=()=>{
   render();
 };
 if(myName)$('mMyName').textContent='Моё имя: '+myName;
+function updRepoLabel(){$('mGhRepo').textContent='Репозиторий: '+ghRepo()}
+updRepoLabel();
+$('mGhRepo').onclick=()=>{
+  const v=prompt('Репозиторий с данными (owner/repo).\nТвой: dchekushkin/tasks-data\nОбщий (для коллеги): dchekushkin/tasks-shared',ghRepo());
+  if(v===null)return;
+  const r=v.trim();
+  if(r&&r.includes('/')){localStorage.setItem(LS_GH_REPO,r);updRepoLabel();pullSync()}
+};
 $('mGhToken').onclick=()=>{
   const cur=ghToken();
   const v=prompt('Токен GitHub (Personal Access Token с правом repo).\nВставь токен и нажми ОК:',cur);

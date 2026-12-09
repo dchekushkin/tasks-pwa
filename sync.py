@@ -1,29 +1,39 @@
 # -*- coding: utf-8 -*-
 """
-Синхронизация задач: VS Code (Markdown) <-> tasks_data.json (GitHub, приватный repo tasks-data) <-> PWA на телефоне.
+Синхронизация задач: VS Code (Markdown) <-> tasks_data.json (GitHub) <-> PWA на телефоне.
+
+Репозитории (оба приватные):
+    tasks-data   — полный файл (все направления, включая «Личное») — только мой токен
+    tasks-shared — общий файл (без «Личное») — токен коллеги
 
 Использование (из папки tasks-pwa):
-    python sync.py push   # MD-файлы -> tasks_data.json -> git commit+push (телефон подтянет)
-    python sync.py pull   # git pull; tasks_data.json -> MD-файлы (после правок с телефона)
+    python sync.py push   # MD-файлы -> JSON -> merge с общим репо -> git commit+push (оба)
+    python sync.py pull   # git pull (оба) -> merge -> JSON -> MD-файлы
 
 Источники и направления:
     Задачи_МБ_2026.md  -> МосБизнес  (таблица: №|Код|Задача|Срок|Статус|Комментарий)
     БА.md              -> БА         (таблицы по секциям: Код|Задача|Статус|Приоритет|Срок|Комментарий)
     task.md            -> Общее      (чек-листы: [ ] актуальные / [x] выполнено)
 
+Мерж mine/shared: по полю updated (кто свежее), удаления — по снимку pushed_ids (sync_meta.json).
 ID, подзадачи, приоритет и секции сохраняются по совпадению (код+название) при push.
-🚨/🔥 в названии = приоритет high (эмодзи снимается при разборе и возвращается при записи).
+🚨/🔥 в названии = приоритет high.
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = r"C:\Users\ChekushkinDP\Documents\tasks-data"  # приватный репо dchekushkin/tasks-data
+DATA_DIR = r"C:\Users\ChekushkinDP\Documents\tasks-data"      # приватный репо dchekushkin/tasks-data
+SHARED_DIR = r"C:\Users\ChekushkinDP\Documents\tasks-shared"  # приватный репо dchekushkin/tasks-shared
 PN = r"C:\Users\ChekushkinDP\Documents\Работа\ИИ\Project_notes"
 JSON_PATH = os.path.join(DATA_DIR, "tasks_data.json")
+META_PATH = os.path.join(DATA_DIR, "sync_meta.json")
+SHARED_JSON = os.path.join(SHARED_DIR, "tasks_data.json")
+PERSONAL_DIR = "Личное"
 
 MB_MD = os.path.join(PN, "Задачи_МБ_2026.md")
 BA_MD = os.path.join(PN, "БА.md")
@@ -32,6 +42,11 @@ TASK_MD = os.path.join(PN, "task.md")
 ST_MD_TO_JSON = {"🕒 Новое": "todo", "⚙️ В работе": "doing", "✅ Готово": "done", "🛑 Блокировано": "doing"}
 ST_JSON_TO_MD = {"todo": "🕒 Новое", "doing": "⚙️ В работе", "done": "✅ Готово"}
 URGENT_RE = re.compile(r"^[\s🚨🔥]+")
+FIELDS = ("code", "title", "due", "status", "comment", "prio", "section")
+
+
+def now_ms():
+    return int(time.time() * 1000)
 
 
 def parse_date_any(s):
@@ -50,13 +65,15 @@ def clean_title(t):
     return URGENT_RE.sub("", t or "").strip()
 
 
-def load_json():
-    with open(JSON_PATH, encoding="utf-8") as f:
+def load_json(path, default=None):
+    if not os.path.exists(path):
+        return default if default is not None else {}
+    with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
-def save_json(data):
-    with open(JSON_PATH, "w", encoding="utf-8") as f:
+def save_json(path, data):
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
 
 
@@ -65,10 +82,26 @@ def read_lines(path):
         return f.read().splitlines()
 
 
+def git(*args, cwd):
+    subprocess.run(["git", *args], cwd=cwd, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def git_push_repo(repo_dir, files, msg):
+    subprocess.run(["git", "add", *files], cwd=repo_dir, check=True)
+    r = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo_dir)
+    if r.returncode == 0:
+        return False
+    subprocess.run(["git", "-c", "user.name=dchekushkin",
+                    "-c", "user.email=dchekushkin@users.noreply.github.com",
+                    "commit", "-q", "-m", msg], cwd=repo_dir, check=True)
+    subprocess.run(["git", "push", "-q"], cwd=repo_dir, check=True)
+    return True
+
+
 # ---------- Парсеры ----------
 
 def parse_mb():
-    """Задачи_МБ_2026.md: | № | Код | Задача | Срок | Статус | Комментарий |"""
     out = []
     for line in read_lines(MB_MD):
         s = line.strip()
@@ -89,7 +122,6 @@ def parse_mb():
 
 
 def parse_ba():
-    """БА.md: таблицы | Код | Задача | Статус | Приоритет | Срок | Комментарий | под секциями ##."""
     out, section = [], ""
     for line in read_lines(BA_MD):
         s = line.strip()
@@ -112,7 +144,6 @@ def parse_ba():
 
 
 def parse_task():
-    """task.md: чек-листы в секциях 'Актуальные задачи' и 'Выполнено'."""
     out, section = [], ""
     for line in read_lines(TASK_MD):
         s = line.strip()
@@ -204,6 +235,44 @@ def write_task(tasks):
         f.write("\n".join(lines) + "\n")
 
 
+# ---------- Мерж mine <-> shared ----------
+
+def merge_shared(mine, shared, prev_ids):
+    """Правила как в PWA: конфликт по updated, удаления по снимку prev_ids."""
+    prev = set(prev_ids)
+    m_map = {t["id"]: t for t in mine.get("tasks", [])}
+    s_map = {t["id"]: t for t in shared.get("tasks", [])}
+    res, seen = [], set()
+
+    def push_t(t):
+        if t["id"] not in seen:
+            seen.add(t["id"])
+            res.append(t)
+
+    for t in mine.get("tasks", []):
+        s = s_map.get(t["id"])
+        if s:
+            push_t(s if (s.get("updated", 0) > t.get("updated", 0)) else t)
+        elif t.get("dir") == PERSONAL_DIR:
+            push_t(t)
+        elif t["id"] not in prev:
+            push_t(t)  # моя новая, ещё не уходила в общий
+        # иначе — удалена коллегой
+    for t in shared.get("tasks", []):
+        if t["id"] in seen:
+            continue
+        if t["id"] not in m_map and t["id"] not in prev:
+            push_t(t)  # новая от коллеги
+        # если была в prev, но нет у меня — удалена мной
+    dirs = list(dict.fromkeys([*(mine.get("dirs") or []), *(shared.get("dirs") or [])]))
+    return {"tasks": res, "dirs": dirs}
+
+
+def filtered_shared(data):
+    return {"tasks": [t for t in data["tasks"] if t.get("dir") != PERSONAL_DIR],
+            "dirs": [d for d in data["dirs"] if d != PERSONAL_DIR]}
+
+
 # ---------- Команды ----------
 
 SOURCES = [
@@ -213,52 +282,75 @@ SOURCES = [
 ]
 
 
-def cmd_push():
-    data = load_json()
-    report = []
-    new_all = []
+def build_mine_from_md(data):
+    report, new_all = [], []
     for src in SOURCES:
-        old_by_key = { (t.get("code", ""), t.get("title", "")): t
-                       for t in data["tasks"] if t.get("dir") == src["dir"] }
+        old_by_key = {(t.get("code", ""), t.get("title", "")): t
+                      for t in data["tasks"] if t.get("dir") == src["dir"]}
         rows, n_new = [], 0
         for r in src["parse"]():
             key = (r["code"], r["title"])
             if key in old_by_key:
                 t = dict(old_by_key.pop(key))
-                t.update({k: r[k] for k in ("code", "title", "due", "status", "comment", "prio", "section")})
+                changed = any(t.get(k, "") != r[k] for k in FIELDS)
+                t.update({k: r[k] for k in FIELDS})
+                if changed:
+                    t["updated"] = now_ms()
             else:
                 n_new += 1
                 t = {"id": f"{src['prefix']}{n_new + 100000:05d}", "created": "", "subtasks": [],
-                     "recur": "none", "dir": src["dir"], **r}
+                     "recur": "none", "dir": src["dir"], "assignee": "", "updated": now_ms(), **r}
             rows.append(t)
         report.append(f"{src['dir']}: {len(rows)} задач (+{n_new} новых, -{len(old_by_key)})")
         new_all.extend(rows)
-
     synced_dirs = {s["dir"] for s in SOURCES}
     others = [t for t in data["tasks"] if t.get("dir") not in synced_dirs]
     data["tasks"] = new_all + others
-    save_json(data)
-    print("MD -> JSON: " + "; ".join(report) + f"; прочие: {len(others)}")
+    return data, report
 
-    subprocess.run(["git", "add", "tasks_data.json"], cwd=DATA_DIR, check=True)
-    r = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=DATA_DIR)
-    if r.returncode == 0:
+
+def cmd_push():
+    git("pull", "-q", cwd=DATA_DIR)
+    git("pull", "-q", cwd=SHARED_DIR)
+    data = load_json(JSON_PATH, {"tasks": [], "dirs": []})
+    meta = load_json(META_PATH, {"pushed_ids": []})
+    shared = load_json(SHARED_JSON, {"tasks": [], "dirs": []})
+
+    data, report = build_mine_from_md(data)
+    merged = merge_shared(data, shared, meta.get("pushed_ids", []))
+    save_json(JSON_PATH, merged)
+    save_json(SHARED_JSON, filtered_shared(merged))
+    save_json(META_PATH, {"pushed_ids": [t["id"] for t in merged["tasks"]]})
+    print("MD -> JSON: " + "; ".join(report))
+
+    ok1 = git_push_repo(DATA_DIR, ["tasks_data.json", "sync_meta.json"], "VS Code sync: update tasks_data.json")
+    ok2 = git_push_repo(SHARED_DIR, ["tasks_data.json"], "VS Code sync (shared)")
+    if ok1 or ok2:
+        print("Запушено на GitHub (tasks-data%s, tasks-shared%s). Телефон подтянет при открытии." %
+              (" ✓" if ok1 else " без изменений", " ✓" if ok2 else " без изменений"))
+    else:
         print("Изменений нет, push не нужен")
-        return
-    subprocess.run(["git", "-c", "user.name=dchekushkin",
-                    "-c", "user.email=dchekushkin@users.noreply.github.com",
-                    "commit", "-q", "-m", "VS Code sync: update tasks_data.json"], cwd=DATA_DIR, check=True)
-    subprocess.run(["git", "push", "-q"], cwd=DATA_DIR, check=True)
-    print("Запушено на GitHub. Телефон подтянет при открытии приложения.")
 
 
 def cmd_pull():
-    subprocess.run(["git", "pull", "-q"], cwd=DATA_DIR, check=True)
-    data = load_json()
+    git("pull", "-q", cwd=DATA_DIR)
+    git("pull", "-q", cwd=SHARED_DIR)
+    data = load_json(JSON_PATH, {"tasks": [], "dirs": []})
+    meta = load_json(META_PATH, {"pushed_ids": []})
+    shared = load_json(SHARED_JSON, {"tasks": [], "dirs": []})
+
+    merged = merge_shared(data, shared, meta.get("pushed_ids", []))
+    save_json(JSON_PATH, merged)
+    save_json(SHARED_JSON, filtered_shared(merged))
+    save_json(META_PATH, {"pushed_ids": [t["id"] for t in merged["tasks"]]})
+
     for src in SOURCES:
-        tasks = [t for t in data["tasks"] if t.get("dir") == src["dir"]]
+        tasks = [t for t in merged["tasks"] if t.get("dir") == src["dir"]]
         src["write"](tasks)
         print(f"JSON -> MD: {len(tasks)} задач -> направление «{src['dir']}»")
+
+    git_push_repo(DATA_DIR, ["tasks_data.json", "sync_meta.json"], "VS Code sync: merge shared")
+    git_push_repo(SHARED_DIR, ["tasks_data.json"], "VS Code sync (shared)")
 
 
 if __name__ == "__main__":
