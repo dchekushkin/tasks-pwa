@@ -179,6 +179,23 @@ header h1{font-size:1.25rem; font-weight:700}
 .photo-pick img{width:78px;height:52px;object-fit:cover;border-radius:8px;
   border:2px solid transparent;cursor:pointer;flex:0 0 auto}
 .photo-pick img.sel{border-color:var(--accent)}
+/* Стрелка сворачивания шторки */
+.sheet-close{display:block;width:100%;background:none;border:none;cursor:pointer;padding:0 0 8px;text-align:center}
+.sheet-close span{display:inline-flex;align-items:center;justify-content:center;width:64px;height:28px;
+  border-radius:999px;background:var(--card2);border:1px solid var(--border);color:var(--muted);font-size:.95rem}
+.sheet-close:active span{background:var(--border)}
+/* Закреплённая панель фильтров */
+.controls{position:sticky; top:var(--header-h,110px); z-index:9;
+  background:color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--border); padding-bottom:6px}
+.split-dirs{position:sticky; top:calc(var(--header-h,110px) + var(--controls-h,120px) + 8px); align-self:flex-start}
+/* Выпадающий блок тем */
+.menu-details{border-bottom:1px solid var(--border); margin-bottom:6px}
+.menu-details summary{cursor:pointer; list-style:none; padding:13px 10px; color:var(--fg);
+  font-size:.92rem; display:flex; justify-content:space-between; align-items:center; user-select:none}
+.menu-details summary::-webkit-details-marker{display:none}
+.menu-details summary::after{content:'▸'; color:var(--muted); transition:transform .15s}
+.menu-details[open] summary::after{transform:rotate(90deg)}
 </style>
 </head>
 <body>
@@ -195,10 +212,11 @@ header h1{font-size:1.25rem; font-weight:700}
   </div>
 </header>
 
+<div class="controls" id="controls">
 <div class="viewswitch" id="viewSwitch">
-  <button data-view="list" class="on">Список</button>
-  <button data-view="dash">Дашборд</button>
+  <button data-view="dash" class="on">Дашборд</button>
   <button data-view="split">Панели</button>
+  <button data-view="list">Список</button>
 </div>
 
 <div class="searchbar">
@@ -207,6 +225,7 @@ header h1{font-size:1.25rem; font-weight:700}
 
 <div class="filters" id="dirFilters"></div>
 <div class="filters" id="stFilters"></div>
+</div>
 
 <div class="list" id="list"></div>
 <div id="dashView" style="display:none"></div>
@@ -222,6 +241,7 @@ header h1{font-size:1.25rem; font-weight:700}
 
 <!-- Форма задачи -->
 <div class="sheet" id="sheetForm">
+  <button class="sheet-close" data-close-sheet aria-label="Свернуть"><span>▾</span></button>
   <h2 id="formTitle">Новая задача</h2>
   <div class="field">
     <label>Задача *</label>
@@ -287,9 +307,12 @@ header h1{font-size:1.25rem; font-weight:700}
 
 <!-- Меню -->
 <div class="sheet" id="sheetMenu">
+  <button class="sheet-close" data-close-sheet aria-label="Свернуть"><span>▾</span></button>
   <h2>Данные и настройки</h2>
-  <div class="sect">Тема оформления</div>
-  <div class="menu-list" id="themeList"></div>
+  <details class="menu-details" id="themeDetails">
+    <summary>🎨 Тема оформления</summary>
+    <div class="menu-list" id="themeList"></div>
+  </details>
   <div class="menu-list" style="margin-top:10px">
     <button id="mNotif">Напоминания: …</button>
     <button id="mDirs">Направления (добавить/удалить)</button>
@@ -412,13 +435,24 @@ function renderList(){
   $('list').innerHTML=list.map(taskCard).join('');
 }
 
-/* ---------- Виды: список / дашборд / панели ---------- */
-let view=localStorage.getItem('pwa_view')||'list';
+/* ---------- Виды: дашборд / панели / список ---------- */
+let view=localStorage.getItem('pwa_view')||'dash';
 let splitDir=null;
 function setView(v){view=v;localStorage.setItem('pwa_view',v);render()}
 $('viewSwitch').addEventListener('click',e=>{
   const b=e.target.closest('[data-view]');if(!b)return;setView(b.dataset.view);
 });
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-close-sheet]'))closeSheets();
+});
+/* Высота закреплённых блоков (шапка + фильтры) — для sticky в списке и панелях */
+function fixSticky(){
+  const h=document.querySelector('header').offsetHeight;
+  const c=$('controls').offsetHeight;
+  document.documentElement.style.setProperty('--header-h',h+'px');
+  document.documentElement.style.setProperty('--controls-h',c+'px');
+}
+window.addEventListener('resize',fixSticky);
 function render(){
   document.querySelectorAll('#viewSwitch button').forEach(b=>b.classList.toggle('on',b.dataset.view===view));
   const isDash=view==='dash', isSplit=view==='split';
@@ -432,6 +466,7 @@ function render(){
   if(isDash)renderDashboard();
   else if(isSplit)renderSplit();
   else renderList();
+  fixSticky();
 }
 function renderDashboard(){
   const today=todayStr();
